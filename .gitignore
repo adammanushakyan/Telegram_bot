@@ -1,6 +1,7 @@
 .env
+.venv/
 venv/
 __pycache__/
-*.pyc
-*.mp3
-*.ogg
+*.py[cod]
+.pytest_cache/
+

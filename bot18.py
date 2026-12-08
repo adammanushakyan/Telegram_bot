@@ -2,12 +2,12 @@
 import asyncio
 import html
 import os
-import tempfile
 import requests
-import edge_tts
+
+from dotenv import load_dotenv
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.types import Message, CallbackQuery, FSInputFile
+from aiogram.types import Message, CallbackQuery
 from aiogram.filters import CommandStart
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -16,16 +16,15 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 # BOT CONFIGURATION
 # ==========================================
 
-BOT_TOKEN = "9022619021:AAFoaew2QOyryvVSsLsymDyoJTUrsZmODpU"
+load_dotenv()
 
-if not BOT_TOKEN or BOT_TOKEN == "PASTE_YOUR_BOT_TOKEN_HERE":
-    raise ValueError("Please enter your Telegram bot token!")
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 
+if not BOT_TOKEN:
+    raise ValueError("BOT_TOKEN is missing! Check your .env file.")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-
-WALLPAPER = "welcome.jpg"
 
 users = {}
 translation_lock = asyncio.Semaphore(5)
@@ -52,18 +51,6 @@ LANGUAGES = {
     "ru_uk": ("ru", "uk", "🇷🇺 Russian → 🇺🇦 Ukrainian"),
     "hy_uk": ("hy", "uk", "🇦🇲 Armenian → 🇺🇦 Ukrainian"),
     "en_uk": ("en", "uk", "🇬🇧 English → 🇺🇦 Ukrainian"),
-}
-
-
-# ==========================================
-# FEMALE NEURAL VOICES
-# ==========================================
-
-VOICES = {
-    "en": "en-US-AriaNeural",
-    "hy": "hy-AM-AnahitNeural",
-    "ru": "ru-RU-SvetlanaNeural",
-    "uk": "uk-UA-PolinaNeural",
 }
 
 
@@ -114,122 +101,6 @@ async def translate_text(text, source, target):
             source,
             target
         )
-
-
-# ==========================================
-# TEXT TO SPEECH
-# ==========================================
-
-async def create_voice(text, language):
-
-    voice = VOICES.get(language)
-
-    if not voice:
-        raise RuntimeError(
-            f"No voice configured for {language}"
-        )
-
-    path = None
-
-    try:
-
-        temp_file = tempfile.NamedTemporaryFile(
-            suffix=".mp3",
-            delete=False
-        )
-
-        path = temp_file.name
-        temp_file.close()
-
-        # Special settings for Armenian pronunciation.
-        if language == "hy":
-            rate = "-8%"
-            pitch = "+0Hz"
-        else:
-            rate = "-5%"
-            pitch = "+0Hz"
-
-        communicator = edge_tts.Communicate(
-            text=text,
-            voice=voice,
-            rate=rate,
-            pitch=pitch,
-            volume="+0%"
-        )
-
-        await communicator.save(path)
-
-        if not os.path.exists(path):
-            raise RuntimeError("Audio file was not created.")
-
-        if os.path.getsize(path) < 100:
-            raise RuntimeError("Audio file is empty.")
-
-        return path
-
-    except Exception:
-
-        if path and os.path.exists(path):
-            os.remove(path)
-
-        raise
-
-
-# ==========================================
-# SEND VOICE MESSAGE
-# ==========================================
-
-async def send_voice(message, text, language):
-
-    path = None
-
-    for attempt in range(3):
-
-        try:
-
-            path = await create_voice(
-                text,
-                language
-            )
-
-            voice_file = FSInputFile(
-                path,
-                filename="voice.mp3"
-            )
-
-            # Voice message without caption,
-            # title or performer.
-            await message.answer_voice(
-                voice=voice_file
-            )
-
-            print(
-                f"VOICE SUCCESS: {language}"
-            )
-
-            return
-
-        except Exception as error:
-
-            print(
-                f"TTS ERROR ({attempt + 1}/3):",
-                repr(error)
-            )
-
-            if attempt < 2:
-                await asyncio.sleep(2)
-
-        finally:
-
-            if path and os.path.exists(path):
-                os.remove(path)
-
-            path = None
-
-    await message.answer(
-        "⚠️ Voice generation is temporarily unavailable.\n"
-        "Your translation is still available above."
-    )
 
 
 # ==========================================
@@ -313,12 +184,11 @@ def welcome_text():
         "━━━━━━━━━━━━━━━━━━━━\n"
 
         "⚡ <b>FAST TRANSLATION</b>\n"
-        "🔊 <b>FEMALE NEURAL VOICES</b>\n"
         "💎 <b>12 TRANSLATION DIRECTIONS</b>\n\n"
 
         "━━━━━━━━━━━━━━━━━━━━\n"
 
-        "💜 Translate • Listen • Explore\n\n"
+        "💜 Fast and simple text translation\n\n"
 
         "👇 <b>SELECT YOUR LANGUAGE PAIR</b>"
     )
@@ -332,14 +202,6 @@ def welcome_text():
 async def start(message: Message):
 
     users.pop(message.from_user.id, None)
-
-    if os.path.exists(WALLPAPER):
-
-        await message.answer_photo(
-            photo=FSInputFile(WALLPAPER),
-            caption="🌌 <b>WELCOME TO POLYGLOT PRO</b>",
-            parse_mode="HTML"
-        )
 
     await message.answer(
         welcome_text(),
@@ -377,8 +239,6 @@ async def choose(callback: CallbackQuery):
         "━━━━━━━━━━━━━━━━━━━━\n"
 
         "📝 Send your text below.\n\n"
-
-        "🔊 Neural voice pronunciation included!\n\n"
 
         "━━━━━━━━━━━━━━━━━━━━\n"
 
@@ -471,17 +331,10 @@ async def translate(message: Message):
             f"<blockquote>{html.escape(result)}</blockquote>\n\n"
 
             "━━━━━━━━━━━━━━━━━━━━\n"
-            "🔊 Generating voice...",
+            "✨ Your translation is ready.",
 
             reply_markup=back(),
             parse_mode="HTML"
-        )
-
-        # Voice errors are handled separately.
-        await send_voice(
-            message,
-            result,
-            target
         )
 
     except Exception as error:
@@ -523,9 +376,7 @@ async def main():
 
     print("━━━━━━━━━━━━━━━━━━━━━━━━")
     print("🌌 POLYGLOT TRANSLATOR PRO")
-    print("💎 PREMIUM BOT STARTED!")
-    print("🇦🇲 ARMENIAN: AnahitNeural")
-    print("🔊 FEMALE NEURAL VOICES")
+    print("💎 TEXT-ONLY TRANSLATOR STARTED!")
     print("━━━━━━━━━━━━━━━━━━━━━━━━")
 
     try:
@@ -544,3 +395,4 @@ async def main():
 if __name__ == "__main__":
 
     asyncio.run(main())
+
